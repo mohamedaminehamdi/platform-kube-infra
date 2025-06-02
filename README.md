@@ -1,0 +1,92 @@
+# Platform Kubernetes Infrastructure
+
+Terraform infrastructure for Amazon EKS with GitOps via ArgoCD, automatic TLS certificates, and AWS Secrets Manager integration.
+
+## 🚀 Features
+
+- ✅ **EKS Cluster**: Kubernetes 1.35 with managed node groups
+- ✅ **GitOps**: ArgoCD with TLS ingress
+- ✅ **Automatic DNS**: ExternalDNS manages Route 53 records automatically
+- ✅ **Secrets Management**: AWS Secrets Store CSI Driver with IRSA
+- ✅ **TLS Certificates**: Cert-manager with Let's Encrypt (HTTP-01 challenge)
+- ✅ **Ingress**: Nginx ingress controller
+- ✅ **Remote Backend**: S3 with native locking
+- ✅ **CI/CD Ready**: GitHub Actions workflows included
+- ✅ **Multi-Environment**: Separate staging/prod configurations
+- ✅ **Configurable Domain**: Domain name is a Terraform variable
+
+## 📁 Structure
+
+```bash
+platform-kube-infra/
+├── .github/workflows/           # GitHub Actions CI/CD
+│   ├── terraform-plan.yml       # Runs on PRs
+│   ├── terraform-apply.yml      # Runs on merge
+│   └── terraform-destroy.yml    # Manual only
+│
+├── terraform/
+│   ├── main.tf                  # VPC, IAM, Security Groups
+│   ├── eks.tf                   # EKS cluster and node group
+│   ├── argocd.tf                # ArgoCD module
+│   ├── cert_manager.tf          # Cert-manager installation
+│   ├── ingress.tf               # Nginx ingress controller
+│   ├── secrets_store_csi.tf     # CSI driver and cleanup
+│   ├── kubernetes_providers.tf  # K8s and Helm providers
+│   ├── variables.tf             # Input variables
+│   ├── outputs.tf               # Output values
+│   │
+│   ├── modules/                 # Reusable modules
+│   │   ├── vpc/                 # VPC, subnets, routing
+│   │   ├── iam-eks/             # IAM roles for EKS
+│   │   ├── security-groups/     # Security group rules
+│   │   ├── eks-cluster/         # EKS control plane
+│   │   ├── eks-node-group/      # Managed node group
+│   │   ├── argocd/              # ArgoCD Helm installation
+│   │   └── external-dns/        # ExternalDNS for Route 53
+│   │
+│   ├── bootstrap/               # Backend setup (run once)
+│   │   └── main.tf              # Creates S3 bucket
+│   │
+│   └── envs/                    # Environments
+│       └── dev/
+│           ├── main.tf          # Dev environment config
+│           ├── dev.tfvars       # Dev variables (gitignored)
+│           └── dev.tfvars.example
+│
+└── docs/                        # Documentation
+    ├── INFRASTRUCTURE-OVERVIEW.md # Complete architecture overview
+    ├── DEPLOYMENT-GUIDE.md      # Step-by-step deployment
+    ├── DNS-CONFIGURATION.md     # ExternalDNS and Route 53 setup
+    ├── ARGOCD-SETUP.md          # ArgoCD configuration
+    ├── EKS-INFRASTRUCTURE.md    # Infrastructure details
+    └── CSI-DRIVER-TESTING.md    # CSI driver testing notes
+```
+
+## 🚀 Quick Start
+
+### Prerequisites
+
+```bash
+# Verify tools
+terraform --version    # >= 1.0
+aws --version         # AWS CLI v2
+kubectl version       # Latest
+helm version          # v3+
+
+# Verify AWS credentials
+aws sts get-caller-identity
+```
+
+### Deploy Infrastructure
+
+```bash
+# 1. Configure variables
+cd terraform/envs/dev
+cp dev.tfvars.example dev.tfvars
+# Edit dev.tfvars with your AWS account ID
+
+# 2. Initialize and deploy
+terraform init
+terraform plan -var-file=dev.tfvars
+terraform apply -var-file=dev.tfvars
+
