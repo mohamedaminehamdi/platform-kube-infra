@@ -154,3 +154,32 @@ cd terraform/envs/dev
 # Destroy all resources
 terraform destroy -var-file=dev.tfvars
 
+# If cluster is unreachable, skip refresh
+terraform destroy -refresh=false -var-file=dev.tfvars
+```
+
+## 🔐 Security
+
+- ✅ IRSA (IAM Roles for Service Accounts)
+- ✅ Secrets in AWS Secrets Manager (not in Git)
+- ✅ TLS certificates via Let's Encrypt
+- ✅ Private subnets for workloads
+- ✅ Security groups for network isolation
+
+## 📝 CI/CD with GitHub Actions
+
+1. **terraform-plan.yml** - Runs on Pull Requests
+2. **terraform-apply.yml** - Manual trigger with approval
+3. **terraform-destroy.yml** - Manual only with confirmation
+
+### Required GitHub Secrets
+
+| Secret | Description |
+|--------|-------------|
+| `AWS_ACCESS_KEY_ID` | IAM user access key |
+| `AWS_SECRET_ACCESS_KEY` | IAM user secret key |
+| `AWS_ACCOUNT_ID` | AWS account ID |
+
+---
+
+**Ready to deploy!** Follow the [Deployment Guide](docs/DEPLOYMENT-GUIDE.md) to get started. 🚀
