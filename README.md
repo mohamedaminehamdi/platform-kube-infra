@@ -90,3 +90,96 @@ terraform init
 terraform plan -var-file=dev.tfvars
 terraform apply -var-file=dev.tfvars
 
+# 3. Configure kubectl
+aws eks update-kubeconfig --region us-west-2 --name platform-kube-dev
+```
+
+### Access ArgoCD
+
+```bash
+# Get admin password
+kubectl -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath="{.data.password}" | base64 -d && echo
+
+# Access: https://argocd.example.com
+```
+
+## 🌐 Domains
+
+**Default Domain:** `example.com` (configurable via Terraform)
+
+| Service | URL |
+|---------|-----|
+| Frontend | https://app.example.com |
+| Backend API | https://api.example.com |
+| Staging Frontend | https://staging-app.example.com |
+| Staging API | https://staging-api.example.com |
+| ArgoCD | https://argocd.example.com |
+
+DNS records are **automatically managed** by ExternalDNS. See [DNS Configuration](docs/DNS-CONFIGURATION.md) for details.
+
+## 📖 Documentation
+
+- **[Infrastructure Overview](docs/INFRASTRUCTURE-OVERVIEW.md)** - Complete architecture and how everything works
+- **[Deployment Guide](docs/DEPLOYMENT-GUIDE.md)** - Step-by-step deployment instructions
+- **[DNS Configuration](docs/DNS-CONFIGURATION.md)** - ExternalDNS and Route 53 setup
+- **[ArgoCD Setup](docs/ARGOCD-SETUP.md)** - ArgoCD configuration and usage
+- **[EKS Infrastructure](docs/EKS-INFRASTRUCTURE.md)** - Infrastructure details and operations
+- **[CSI Driver Testing](docs/CSI-DRIVER-TESTING.md)** - Secrets Store CSI driver notes
+
+## 🔧 Common Commands
+
+```bash
+# View cluster nodes
+kubectl get nodes
+
+# View all ArgoCD applications
+kubectl get applications -n argocd
+
+# Check certificates
+kubectl get certificate --all-namespaces
+
+# View pod logs
+kubectl logs -f deployment/platform-backend -n platform-prod
+
+# Restart deployment
+kubectl rollout restart deployment/platform-backend -n platform-prod
+```
+
+## 🧹 Cleanup
+
+```bash
+cd terraform/envs/dev
+
+# Destroy all resources
+terraform destroy -var-file=dev.tfvars
+
+# If cluster is unreachable, skip refresh
+terraform destroy -refresh=false -var-file=dev.tfvars
+```
+
+## 🔐 Security
+
+- ✅ IRSA (IAM Roles for Service Accounts)
+- ✅ Secrets in AWS Secrets Manager (not in Git)
+- ✅ TLS certificates via Let's Encrypt
+- ✅ Private subnets for workloads
+- ✅ Security groups for network isolation
+
+## 📝 CI/CD with GitHub Actions
+
+1. **terraform-plan.yml** - Runs on Pull Requests
+2. **terraform-apply.yml** - Manual trigger with approval
+3. **terraform-destroy.yml** - Manual only with confirmation
+
+### Required GitHub Secrets
+
+| Secret | Description |
+|--------|-------------|
+| `AWS_ACCESS_KEY_ID` | IAM user access key |
+| `AWS_SECRET_ACCESS_KEY` | IAM user secret key |
+| `AWS_ACCOUNT_ID` | AWS account ID |
+
+---
+
+**Ready to deploy!** Follow the [Deployment Guide](docs/DEPLOYMENT-GUIDE.md) to get started. 🚀
