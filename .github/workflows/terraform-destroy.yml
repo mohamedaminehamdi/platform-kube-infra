@@ -1,0 +1,33 @@
+name: Terraform Destroy
+
+# Only runs manually - for cleanup/emergency
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to destroy'
+        required: true
+        type: choice
+        options:
+          - development
+          - production
+      confirm:
+        description: 'Type "destroy" to confirm'
+        required: true
+
+env:
+  TF_VERSION: '1.10.0'
+  AWS_REGION: 'us-west-2'
+
+permissions:
+  contents: read
+
+jobs:
+  destroy:
+    name: Destroy ${{ github.event.inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    
+    permissions:
+      contents: read
+    
