@@ -1,0 +1,99 @@
+name: Terraform Destroy
+
+# Only runs manually - for cleanup/emergency
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to destroy'
+        required: true
+        type: choice
+        options:
+          - development
+          - production
+      confirm:
+        description: 'Type "destroy" to confirm'
+        required: true
+
+env:
+  TF_VERSION: '1.10.0'
+  AWS_REGION: 'us-west-2'
+
+permissions:
+  contents: read
+
+jobs:
+  destroy:
+    name: Destroy ${{ github.event.inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    
+    permissions:
+      contents: read
+    
+    steps:
+      - name: Verify Confirmation
+        run: |
+          if [ "${{ github.event.inputs.confirm }}" != "destroy" ]; then
+            echo "❌ Confirmation failed. You must type 'destroy' to proceed."
+            exit 1
+          fi
+          echo "✅ Confirmation verified"
+      
+      - name: Checkout Code
+        uses: actions/checkout@v4
+      
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+      
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+      
+      - name: Set Environment Variables
+        id: env
+        run: |
+          if [ "${{ github.event.inputs.environment }}" == "development" ]; then
+            echo "ENV_DIR=dev" >> $GITHUB_OUTPUT
+            echo "PROJECT_NAME=platform-kube-dev" >> $GITHUB_OUTPUT
+            echo "ENV_NAME=development" >> $GITHUB_OUTPUT
+          else
+            echo "ENV_DIR=prod" >> $GITHUB_OUTPUT
+            echo "PROJECT_NAME=platform-kube-prod" >> $GITHUB_OUTPUT
+            echo "ENV_NAME=production" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: Create tfvars
+        working-directory: terraform/envs/${{ steps.env.outputs.ENV_DIR }}
+        run: |
+          cat > ${{ steps.env.outputs.ENV_DIR }}.tfvars << EOF
+          project_name   = "${{ steps.env.outputs.PROJECT_NAME }}"
+          aws_region     = "${{ env.AWS_REGION }}"
+          aws_account_id = "${{ secrets.AWS_ACCOUNT_ID }}"
+          
+          tags = {
+            Environment = "${{ steps.env.outputs.ENV_NAME }}"
+            ManagedBy   = "Terraform"
+            Project     = "platform-kube"
+          }
+          EOF
+      
+      - name: Terraform Init
+        working-directory: terraform/envs/${{ steps.env.outputs.ENV_DIR }}
+        run: terraform init
+      
+      - name: Terraform Destroy
+        working-directory: terraform/envs/${{ steps.env.outputs.ENV_DIR }}
+        run: terraform destroy -var-file=${{ steps.env.outputs.ENV_DIR }}.tfvars -auto-approve
+      
+      - name: Summary
+        run: |
+          echo "## ⚠️ ${{ github.event.inputs.environment }} Infrastructure Destroyed" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Destroyed by: @${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+          echo "Timestamp: $(date)" >> $GITHUB_STEP_SUMMARY
