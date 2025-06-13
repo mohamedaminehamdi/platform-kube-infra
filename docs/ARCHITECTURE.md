@@ -125,3 +125,188 @@ The AI Platform is a production-grade Kubernetes infrastructure deployed on AWS 
                                     └─────────────────────────────────────┘
 ```
 
+---
+
+## Repository Interconnection
+
+```bash
+┌─────────────────────────────────────────────────────────────────────────────────────────┐
+│                              GitOps Workflow                                            │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
+
+  ┌──────────────────────┐                              ┌──────────────────────┐
+  │  platform-kube-infra │                              │  platform-k8s-config │
+  │  (Terraform)         │                              │  (Kustomize)         │
+  └──────────┬───────────┘                              └──────────┬───────────┘
+             │                                                     │
+             │ 1. Creates EKS Cluster                              │
+             │ 2. Installs ArgoCD                                  │
+             │ 3. Creates IAM Roles (IRSA)                         │
+             │ 4. Installs CSI Driver                              │
+             │ 5. Sets up DNS & Certs                              │
+             ▼                                                     │
+  ┌──────────────────────┐                                         │
+  │   AWS Infrastructure │                                         │
+  │   • EKS Cluster      │                                         │
+  │   • VPC/Networking   │                                         │
+  │   • IAM Roles        │──────────────┐                          │
+  └──────────────────────┘              │                          │
+                                        │                          │
+                                        ▼                          │
+                          ┌─────────────────────────┐              │
+                          │  ArgoCD (in EKS)        │◄─────────────┘
+                          │                         │   Watches & Syncs
+                          │  Watches GitHub repo:   │   K8s manifests
+                          │  platform-k8s-config    │
+                          └───────────┬─────────────┘
+                                      │
+                                      │ Deploys manifests
+                                      ▼
+                          ┌─────────────────────────┐
+                          │  Application Workloads  │
+                          │  • Frontend Pods        │
+                          │  • Backend Pods         │
+                          │  • Ingress Rules        │
+                          │  • SecretProviderClass  │
+                          └─────────────────────────┘
+```
+
+---
+
+## Component Details
+
+### 1. Infrastructure Layer (platform-kube-infra)
+
+#### Terraform Modules
+
+| Module | Purpose | Key Resources |
+|--------|---------|---------------|
+
+| `vpc` | Network infrastructure | VPC, Subnets, NAT Gateway, Internet Gateway, Route Tables |
+| `iam-eks` | IAM for EKS | Cluster Role, Node Role, OIDC Provider |
+| `security-groups` | Network security | Cluster SG, Node SG |
+| `eks-cluster` | EKS control plane | EKS Cluster (K8s 1.35) |
+| `eks-node-group` | Worker nodes | Managed Node Group (t3.small) |
+| `argocd` | GitOps controller | ArgoCD Helm Release |
+| `external-dns` | DNS automation | ExternalDNS for Route 53 |
+
+#### Terraform Files
+
+| File | Purpose |
+|------|---------|
+
+| `main.tf` | VPC, IAM, Security Groups modules |
+| `eks.tf` | EKS Cluster and Node Group |
+| `argocd.tf` | ArgoCD installation with TLS |
+| `cert_manager.tf` | Cert-manager + Let's Encrypt ClusterIssuers |
+| `ingress.tf` | Nginx Ingress Controller |
+| `external_dns.tf` | ExternalDNS module |
+| `secrets_store_csi.tf` | CSI Driver + IRSA roles for secrets |
+| `kubernetes_providers.tf` | K8s/Helm provider data sources |
+
+#### IAM Roles Created (IRSA)
+
+| Role | Service Account | Namespace | Purpose |
+|------|-----------------|-----------|---------|
+
+| `*-backend-csi-role` | `platform-backend-sa` | staging/prod | Access backend secrets |
+| `*-frontend-csi-role` | `platform-frontend-sa` | staging/prod | Access frontend secrets |
+| `*-cert-manager-role` | `cert-manager` | cert-manager | Route 53 for DNS-01 |
+| `*-external-dns-role` | `external-dns` | external-dns | Route 53 record management |
+
+### 2. Application Layer (platform-k8s-config)
+
+#### Directory Structure
+
+```bash
+platform-k8s-config/
+├── apps/
+│   ├── backend/
+│   │   ├── base/                    # Deployment, Service, Ingress
+│   │   └── overlays/
+│   │       ├── staging/             # Staging patches
+│   │       └── prod/                # Production patches
+│   └── frontend/
+│       ├── base/
+│       └── overlays/
+│           ├── staging/
+│           └── prod/
+├── infrastructure/
+│   ├── base/                        # Namespaces, NetworkPolicy
+│   ├── cert-manager/                # TLS configuration docs
+│   └── overlays/
+│       ├── staging/
+│       └── prod/
+├── clusters/
+│   ├── staging/kustomization.yaml   # ArgoCD entry point (staging)
+│   └── prod/kustomization.yaml      # ArgoCD entry point (prod)
+└── security/
+    └── pod-security.yaml            # PodSecurity, LimitRange
+```
+
+#### Kubernetes Resources per Environment
+
+| Resource Type | Staging | Production |
+|---------------|---------|------------|
+
+| Namespace | `platform-staging` | `platform-prod` |
+| Frontend Deployment | 1 replica, 64-128Mi | 1 replica, 256-512Mi |
+| Backend Deployment | 1 replica, 128-256Mi | 1 replica, 512Mi-1Gi |
+| Ingress (Frontend) | `staging-app.example.com` | `app.example.com` |
+| Ingress (Backend) | `staging-api.example.com` | `api.example.com` |
+| ServiceAccount | IRSA-annotated | IRSA-annotated |
+| SecretProviderClass | `platform-staging-*` | `platform/prod/*` |
+| NetworkPolicy | Namespace isolation | Namespace isolation |
+
+---
+
+## Data Flow
+
+### Request Flow (User → Application)
+
+```bash
+1. User requests https://app.example.com
+                    │
+2. DNS Resolution   ▼
+   Route 53 → A Record → NLB IP
+                    │
+3. Load Balancer    ▼
+   NLB → Ingress Controller (ingress-nginx)
+                    │
+4. TLS Termination  ▼
+   Nginx uses cert from cert-manager (Let's Encrypt)
+                    │
+5. Ingress Routing  ▼
+   Match host: app.example.com → frontend service
+                    │
+6. Service          ▼
+   ClusterIP → Pod endpoint
+                    │
+7. Pod              ▼
+   Frontend container responds
+```
+
+### Secrets Flow (AWS → Pod)
+
+```bash
+1. Pod starts with ServiceAccount
+                    │
+2. IRSA             ▼
+   ServiceAccount assumes IAM Role via OIDC
+                    │
+3. CSI Driver       ▼
+   Secrets Store CSI Driver mounts volume
+                    │
+4. AWS Provider     ▼
+   Fetches secrets from AWS Secrets Manager
+                    │
+5. Volume Mount     ▼
+   Secrets available at /mnt/secrets-store
+                    │
+6. K8s Secret       ▼
+   CSI syncs to Kubernetes Secret
+                    │
+7. envFrom          ▼
+   Pod loads env vars from K8s Secret
+```
+
