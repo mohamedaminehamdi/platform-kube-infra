@@ -310,3 +310,129 @@ platform-k8s-config/
    Pod loads env vars from K8s Secret
 ```
 
+### GitOps Flow (Code → Deployment)
+
+```bash
+1. Developer pushes to platform-k8s-config
+                    │
+2. ArgoCD detects   ▼
+   Webhook or polling detects new commit
+                    │
+3. Diff calculated  ▼
+   ArgoCD compares desired vs live state
+                    │
+4. Sync             ▼
+   kubectl apply -k clusters/[env]/
+                    │
+5. Deployment       ▼
+   Kubernetes rolls out new pods
+                    │
+6. Health checks    ▼
+   Probes verify pod health
+```
+
+---
+
+## Security Architecture
+
+### Network Security
+
+```bash
+┌─────────────────────────────────────────────────────────────────┐
+│                         VPC Security                            │
+├─────────────────────────────────────────────────────────────────┤
+│  • Private subnets for workloads (no direct internet access)    │
+│  • NAT Gateway for outbound traffic                             │
+│  • Security Groups for cluster/node isolation                   │
+│  • NetworkPolicies for pod-to-pod traffic control               │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### Identity & Access
+
+```bash
+┌─────────────────────────────────────────────────────────────────┐
+│                      IAM Security (IRSA)                        │
+├─────────────────────────────────────────────────────────────────┤
+│  • OIDC Provider links K8s ServiceAccounts to IAM Roles         │
+│  • Least-privilege policies for each service                    │
+│  • No AWS credentials stored in pods                            │
+│  • Automatic credential rotation                                │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### Secrets Management
+
+```bash
+┌─────────────────────────────────────────────────────────────────┐
+│                    Secrets Security                             │
+├─────────────────────────────────────────────────────────────────┤
+│  • Secrets stored in AWS Secrets Manager (encrypted at rest)    │
+│  • CSI Driver mounts secrets as volumes (not in etcd)           │
+│  • Synced to K8s Secrets for envFrom compatibility              │
+│  • No secrets in Git repositories                               │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### Pod Security
+
+```bash
+┌─────────────────────────────────────────────────────────────────┐
+│                      Pod Security                               │
+├─────────────────────────────────────────────────────────────────┤
+│  • runAsNonRoot: true                                           │
+│  • runAsUser: 1000                                              │
+│  • readOnlyRootFilesystem: true (prod)                          │
+│  • allowPrivilegeEscalation: false                              │
+│  • capabilities.drop: ALL                                       │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Domain & Certificate Configuration
+
+| Service | Domain | TLS Secret | ClusterIssuer |
+|---------|--------|------------|---------------|
+
+| Frontend (Prod) | `app.example.com` | `app-tls` | `letsencrypt-prod` |
+| Backend (Prod) | `api.example.com` | `api-tls` | `letsencrypt-prod` |
+| Frontend (Staging) | `staging-app.example.com` | `staging-app-tls` | `letsencrypt-prod` |
+| Backend (Staging) | `staging-api.example.com` | `staging-api-tls` | `letsencrypt-prod` |
+| ArgoCD | `argocd.example.com` | `argocd-tls` | `letsencrypt-prod` |
+
+---
+
+## ECR Image Configuration
+
+| Repository | URL | Tags |
+|------------|-----|------|
+
+| Backend | `123456789012.dkr.ecr.us-west-2.amazonaws.com/platform-backend` | `staging-latest`, `prod-latest` |
+| Frontend | `123456789012.dkr.ecr.us-west-2.amazonaws.com/platform-frontend` | `staging-latest`, `prod-latest` |
+
+---
+
+## AWS Secrets Manager Structure
+
+| Secret Name | Environment | Keys |
+|-------------|-------------|------|
+
+| `platform-staging-backend` | Staging | `MONGODB_URI`, `CLERK_SECRET_KEY`, `DIFY_API_KEY`, etc. |
+| `platform-staging-frontend` | Staging | `NEXT_PUBLIC_API_URL`, `CLERK_SECRET_KEY`, etc. |
+| `platform/prod/backend` | Production | Same structure as staging |
+| `platform/prod/frontend` | Production | Same structure as staging |
+
+---
+
+## Deployment Commands
+
+### Infrastructure (Terraform)
+
+```bash
+# Initialize and deploy
+cd platform-kube-infra/terraform/envs/dev
+terraform init
+terraform plan -var-file=dev.tfvars
+terraform apply -var-file=dev.tfvars
+
