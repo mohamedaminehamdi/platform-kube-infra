@@ -436,3 +436,62 @@ terraform init
 terraform plan -var-file=dev.tfvars
 terraform apply -var-file=dev.tfvars
 
+# Configure kubectl
+aws eks update-kubeconfig --region us-west-2 --name platform-kube-dev
+```
+
+### Applications (ArgoCD)
+
+```bash
+# Access ArgoCD
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+
+# Manual deployment (alternative)
+kubectl apply -k clusters/staging/
+kubectl apply -k clusters/prod/
+```
+
+---
+
+## Monitoring Points
+
+| Component | Check Command |
+|-----------|---------------|
+
+| Nodes | `kubectl get nodes` |
+| Pods | `kubectl get pods -A` |
+| Ingress | `kubectl get ingress -A` |
+| Certificates | `kubectl get certificate -A` |
+| Secrets | `kubectl get secrets -n platform-prod` |
+| ArgoCD Apps | `kubectl get applications -n argocd` |
+| ExternalDNS | `kubectl logs -n external-dns -l app.kubernetes.io/name=external-dns` |
+
+---
+
+## Cost Considerations
+
+| Resource | Type | Estimated Cost |
+|----------|------|----------------|
+
+| EKS Cluster | Control Plane | ~$73/month |
+| EC2 Nodes | t3.small x 2-5 | ~$30-75/month |
+| NAT Gateway | Per AZ | ~$32/month |
+| Load Balancer | NLB | ~$16/month |
+| Route 53 | Hosted Zone | ~$0.50/month |
+| Secrets Manager | Per secret | ~$0.40/month |
+
+**Estimated Total: ~$150-200/month** (development configuration)
+
+---
+
+## Summary
+
+The AI Platform architecture provides:
+
+1. **Separation of Concerns**: Infrastructure (Terraform) vs Application (Kustomize)
+2. **GitOps Workflow**: ArgoCD ensures declarative, version-controlled deployments
+3. **Security-First Design**: IRSA, CSI secrets, pod security contexts
+4. **Automatic Certificate Management**: Let's Encrypt via cert-manager
+5. **Automatic DNS Management**: ExternalDNS syncs Route 53
+6. **Environment Isolation**: Separate namespaces with NetworkPolicies
+7. **Scalability**: Managed node groups with auto-scaling capability
