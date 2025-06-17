@@ -131,3 +131,69 @@ EOF
 - **ArgoCD**: Manages Kubernetes applications from `platform-k8s-config`
 - Never manage the same resource in both places
 
+### 2. **Credentials Management**
+
+- Never commit kubeconfig to git
+- Use CI/CD secrets for automated deployments
+- Rotate ArgoCD admin password after first login
+
+### 3. **Customizing ArgoCD**
+
+The domain is now configurable via Terraform variables in `terraform/envs/dev/dev.tfvars`:
+
+```hcl
+# Domain Configuration
+domain_name = "example.com"
+
+dns_subdomains = {
+  argocd   = "argocd"    # argocd.example.com
+  frontend = "app"       # app.example.com
+  api      = "api"       # api.example.com
+}
+```
+
+For advanced ArgoCD customization, edit `terraform/modules/argocd/argocd-values.yaml.tpl`:
+
+```yaml
+server:
+  service:
+    type: ClusterIP  # Using ingress
+  ingress:
+    enabled: true
+    hostname: ${domain_name}
+    annotations:
+      cert-manager.io/cluster-issuer: "${cluster_issuer}"
+      external-dns.alpha.kubernetes.io/hostname: "${domain_name}"
+    tls: true
+
+# Enable HA for production
+redis-ha:
+  enabled: true
+
+controller:
+  replicas: 2
+
+repoServer:
+  replicas: 2
+```
+
+### 4. **Updating ArgoCD**
+
+```bash
+cd terraform/envs/dev
+# Update version in modules/argocd/main.tf
+terraform plan -var-file=dev.tfvars
+terraform apply -var-file=dev.tfvars
+```
+
+## Common Issues
+
+### Issue: ArgoCD pods not starting
+
+**Solution**: Ensure node group has sufficient resources
+
+```bash
+kubectl get nodes
+kubectl describe nodes
+```
+
