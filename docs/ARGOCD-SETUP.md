@@ -197,3 +197,37 @@ kubectl get nodes
 kubectl describe nodes
 ```
 
+### Issue: Can't access ArgoCD via HTTPS
+
+**Solution**: Check certificate is issued
+
+```bash
+kubectl get certificate -n argocd
+kubectl describe certificate argocd-tls -n argocd
+```
+
+### Issue: Terraform apply fails on ArgoCD module
+
+**Solution**: Ensure cluster, cert-manager, and ingress are fully ready
+
+```bash
+kubectl get nodes
+kubectl get pods -n kube-system
+kubectl get pods -n cert-manager
+kubectl get pods -n ingress-nginx
+# All should be Running before ArgoCD installation
+```
+
+## Next Steps
+
+1. **Set up GitOps**: Connect ArgoCD to `platform-k8s-config`
+2. **Create Applications**: Define apps in ArgoCD pointing to your manifests
+3. **Enable Automation**: Configure auto-sync and self-heal
+4. **Add Monitoring**: Integrate with Prometheus/Grafana
+5. **Configure SSO**: Set up OAuth/OIDC for team access
+
+## Resources
+
+- [ArgoCD Documentation](https://argo-cd.readthedocs.io/)
+- [ArgoCD Best Practices](https://argo-cd.readthedocs.io/en/stable/user-guide/best_practices/)
+- [Helm Chart Values](https://github.com/argoproj/argo-helm/tree/main/charts/argo-cd)
