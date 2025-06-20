@@ -121,3 +121,58 @@ kubectl run test-irsa --rm -it --image=amazon/aws-cli \
      --output text
 ```
 
+---
+
+## 🔍 Troubleshooting Commands
+
+### Check CSI Driver Status
+
+```bash
+# Get all CSI-related pods
+kubectl get pods -n kube-system | grep -E '(csi|secret)'
+
+# Check CSI driver logs
+kubectl logs -n kube-system -l app=secrets-store-csi-driver --tail=100
+
+# Check AWS provider logs
+kubectl logs -n kube-system -l app=csi-secrets-store-provider-aws --tail=100
+```
+
+### Check Pod Status
+
+```bash
+# Describe pod to see events
+kubectl describe pod <pod-name> -n platform-prod
+
+# Get recent events
+kubectl get events -n platform-prod --sort-by='.lastTimestamp' | tail -20
+```
+
+---
+
+## 📊 Test Results Summary
+
+| Component | Status | Notes |
+|-----------|--------|-------|
+
+| CSI Driver Base | ✅ Working | Installed via Helm |
+| AWS Provider | ✅ Working | Installed via kubectl |
+| OIDC Provider | ✅ Working | Configured for IRSA |
+| IAM Role | ✅ Working | Created by Terraform |
+| IAM Policy | ✅ Working | Allows GetSecretValue and DescribeSecret |
+| Service Account | ✅ Working | Correctly annotated with IAM role ARN |
+| SecretProviderClass | ✅ Working | Region parameter required |
+| Secret Mounting | ✅ Working | All secrets mounted to filesystem |
+| Secret Sync | ✅ Working | Kubernetes secret auto-created |
+| Env Injection | ✅ Working | Environment variables available in pod |
+
+---
+
+## ✅ Conclusion
+
+The AWS Secrets Store CSI Driver is **fully functional** and successfully:
+
+- Mounts secrets from AWS Secrets Manager to pod filesystems
+- Creates Kubernetes Secrets automatically
+- Injects environment variables into containers
+- Works with IRSA for secure credential management
