@@ -1,0 +1,173 @@
+# 🚀 Quick Start Guide: Deploy in 30 Minutes
+
+This guide will help you deploy the complete Platform infrastructure from scratch.
+
+## ⚡ Prerequisites Check
+
+Before starting, verify you have the required tools:
+
+```bash
+# Check installed versions
+terraform --version    # Need >= 1.0
+aws --version         # Need AWS CLI v2
+kubectl version       # Need latest
+helm version          # Need v3+
+
+# Verify AWS credentials
+aws sts get-caller-identity
+```
+
+---
+
+## 📝 Step-by-Step Deployment
+
+### **STEP 1: Create Secrets in AWS Secrets Manager** ⏱️ 10 minutes
+
+Create the secrets that your applications will use. You need to create secrets for **both** environments (staging and prod) and **both** services (backend and frontend).
+
+#### Backend Secret (Staging)
+
+```bash
+aws secretsmanager create-secret \
+  --name platform-staging-backend \
+  --description "Backend secrets for staging environment" \
+  --secret-string '{
+    "API_URL": "https://staging-api.example.com",
+    "BASE_URL": "https://staging-app.example.com",
+    "CLERK_ISSUER": "https://your-clerk-subdomain.clerk.accounts.dev",
+    "CLERK_JWT_KEY": "your-clerk-jwt-key",
+    "CLERK_SECRET_KEY": "your-clerk-secret-key",
+    "DIFY_API_KEY": "your-dify-api-key",
+    "DIFY_BASE_URL": "https://dify.example.com",
+    "DIFY_BENCHMARK_API_KEY": "your-benchmark-key",
+    "EMAIL_HOST": "smtp.gmail.com",
+    "EMAIL_PASSWORD": "your-email-password",
+    "EMAIL_SENDER": "noreply@example.com",
+    "EMAIL_USER": "you@gmail.com",
+    "FRONTEND_LOGIN_URL": "https://staging-app.example.com/login",
+    "MONGODB_URI": "mongodb+srv://user:pass@cluster.mongodb.net/staging",
+    "OPENAI_API_KEY": "sk-your-openai-key",
+    "PORT": "3001",
+    "SLACK_WEBHOOK_URL": "https://hooks.slack.com/services/YOUR/WEBHOOK/URL",
+    "SONAR_TOKEN": "your-sonar-token"
+  }' \
+  --region us-west-2
+```
+
+#### Backend Secret (Prod)
+
+```bash
+aws secretsmanager create-secret \
+  --name platform-prod-backend \
+  --description "Backend secrets for prod environment" \
+  --secret-string '{
+    "API_URL": "https://api.example.com",
+    "BASE_URL": "https://app.example.com",
+    "CLERK_ISSUER": "https://your-clerk-subdomain.clerk.accounts.dev",
+    "CLERK_JWT_KEY": "your-clerk-jwt-key",
+    "CLERK_SECRET_KEY": "your-clerk-secret-key",
+    "DIFY_API_KEY": "your-dify-api-key",
+    "DIFY_BASE_URL": "https://dify.example.com",
+    "DIFY_BENCHMARK_API_KEY": "your-benchmark-key",
+    "EMAIL_HOST": "smtp.gmail.com",
+    "EMAIL_PASSWORD": "your-email-password",
+    "EMAIL_SENDER": "noreply@example.com",
+    "EMAIL_USER": "you@gmail.com",
+    "FRONTEND_LOGIN_URL": "https://app.example.com/login",
+    "MONGODB_URI": "mongodb+srv://user:pass@cluster.mongodb.net/prod",
+    "OPENAI_API_KEY": "sk-your-openai-key",
+    "PORT": "3001",
+    "SLACK_WEBHOOK_URL": "https://hooks.slack.com/services/YOUR/WEBHOOK/URL",
+    "SONAR_TOKEN": "your-sonar-token"
+  }' \
+  --region us-west-2
+```
+
+#### Frontend Secrets (Staging & Prod)
+
+```bash
+# Staging frontend secret
+aws secretsmanager create-secret \
+  --name platform-staging-frontend \
+  --description "Frontend secrets for staging environment" \
+  --secret-string '{
+    "AWS_REGION": "us-west-2",
+    "AWS_S3_BUCKET_NAME": "your-s3-bucket",
+    "CLERK_SECRET_KEY": "your-clerk-secret-key",
+    "HOST_API": "https://staging-api.example.com",
+    "NEXT_PUBLIC_API_URL": "https://staging-api.example.com/api",
+    "NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL": "/dashboard",
+    "NEXT_PUBLIC_CLERK_AFTER_SIGN_OUT_URL": "/",
+    "NEXT_PUBLIC_CLERK_AFTER_SIGN_UP_URL": "/dashboard",
+    "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY": "pk_test_your-key"
+  }' \
+  --region us-west-2
+
+# Prod frontend secret
+aws secretsmanager create-secret \
+  --name platform-prod-frontend \
+  --description "Frontend secrets for prod environment" \
+  --secret-string '{
+    "AWS_REGION": "us-west-2",
+    "AWS_S3_BUCKET_NAME": "your-s3-bucket",
+    "CLERK_SECRET_KEY": "your-clerk-secret-key",
+    "HOST_API": "https://api.example.com",
+    "NEXT_PUBLIC_API_URL": "https://api.example.com/api",
+    "NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL": "/dashboard",
+    "NEXT_PUBLIC_CLERK_AFTER_SIGN_OUT_URL": "/",
+    "NEXT_PUBLIC_CLERK_AFTER_SIGN_UP_URL": "/dashboard",
+    "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY": "pk_live_your-key"
+  }' \
+  --region us-west-2
+```
+
+**Verify the secrets were created:**
+
+```bash
+aws secretsmanager list-secrets --region us-west-2 --query "SecretList[?contains(Name, 'platform-')].Name"
+```
+
+---
+
+### **STEP 2: Deploy Infrastructure with Terraform** ⏱️ 15-20 minutes
+
+```bash
+# Navigate to the Terraform directory
+cd platform-kube-infra/terraform/envs/dev
+
+# Initialize Terraform (downloads providers and modules)
+terraform init
+
+# Preview what will be created
+terraform plan -var-file=dev.tfvars
+
+# Deploy everything (this takes 15-20 minutes)
+terraform apply -var-file=dev.tfvars
+
+# Type 'yes' when prompted
+```
+
+**Expected Output:**
+
+```bash
+Apply complete! Resources: 30+ added, 0 changed, 0 destroyed.
+
+Outputs:
+
+backend_csi_role_arn = "arn:aws:iam::ACCOUNT_ID:role/platform-kube-dev-backend-csi-role"
+configure_kubectl = "aws eks update-kubeconfig --region us-west-2 --name platform-kube-dev"
+eks_cluster_endpoint = "https://XXXXX.gr7.us-west-2.eks.amazonaws.com"
+eks_cluster_id = "platform-kube-dev"
+node_group_status = "ACTIVE"
+```
+
+---
+
+### **STEP 3: Configure kubectl** ⏱️ 1 minute
+
+Connect your kubectl to the newly created EKS cluster:
+
+```bash
+# Use the command from Terraform output
+aws eks update-kubeconfig --region us-west-2 --name platform-kube-dev
+
