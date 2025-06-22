@@ -171,3 +171,120 @@ Connect your kubectl to the newly created EKS cluster:
 # Use the command from Terraform output
 aws eks update-kubeconfig --region us-west-2 --name platform-kube-dev
 
+# Verify connection
+kubectl get nodes
+```
+
+**Verify core components:**
+
+```bash
+# Check CSI driver pods
+kubectl get pods -n kube-system | grep csi
+
+# Check ArgoCD pods
+kubectl get pods -n argocd
+
+# Check cert-manager pods
+kubectl get pods -n cert-manager
+
+# Check ingress pods
+kubectl get pods -n ingress-nginx
+```
+
+---
+
+### **STEP 4: DNS Configuration (Automatic)** ⏱️ 2 minutes
+
+**ExternalDNS automatically manages Route 53 records!** When you deploy ingresses, DNS records are created automatically.
+
+**Configured Domain:** `example.com`
+
+| Subdomain | URL | Purpose |
+|-----------|-----|---------|
+
+| `app` | <https://app.example.com> | Frontend Application |
+| `api` | <https://api.example.com> | Backend API |
+| `argocd` | <https://argocd.example.com> | ArgoCD Dashboard |
+
+**Verify ExternalDNS is working:**
+
+```bash
+# Check ExternalDNS logs
+kubectl logs -n external-dns -l app.kubernetes.io/name=external-dns
+
+# Verify DNS records in Route 53
+aws route53 list-resource-record-sets \
+  --hosted-zone-id $(terraform output -raw route53_zone_id) \
+  --query "ResourceRecordSets[?Type=='A' || Type=='CNAME']"
+```
+
+**Manual DNS Setup (if ExternalDNS is disabled):**
+
+If you disabled ExternalDNS (`enable_external_dns = false`), manually add CNAME records:
+
+```bash
+# Get the ingress load balancer hostname
+kubectl get svc -n ingress-nginx ingress-nginx-controller \
+  -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
+```
+
+| Type | Name | Value |
+|------|------|-------|
+
+| CNAME | app | `<load-balancer-hostname>` |
+| CNAME | api | `<load-balancer-hostname>` |
+| CNAME | argocd | `<load-balancer-hostname>` |
+
+---
+
+### **STEP 5: Get ArgoCD Access** ⏱️ 2 minutes
+
+Retrieve the ArgoCD admin password:
+
+```bash
+# Get ArgoCD admin password
+kubectl -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath="{.data.password}" | base64 -d && echo
+
+# Save this password - you'll need it to login!
+```
+
+**Access ArgoCD UI:**
+
+Open in browser: <https://argocd.example.com>
+
+- Username: `admin`
+- Password: (from command above)
+
+---
+
+### **STEP 6: Connect ArgoCD to Your Git Repository** ⏱️ 3 minutes
+
+```bash
+cat <<EOF | kubectl apply -f -
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/1devspace/platform-k8s-config
+    targetRevision: main
+    path: clusters/staging
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    syncOptions:
+      - CreateNamespace=true
+EOF
+```
+
