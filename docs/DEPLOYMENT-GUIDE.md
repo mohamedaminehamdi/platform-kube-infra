@@ -288,3 +288,112 @@ spec:
 EOF
 ```
 
+---
+
+### **STEP 7: Wait for Applications to Deploy** ⏱️ 5 minutes
+
+Watch ArgoCD automatically deploy your applications:
+
+```bash
+# Watch application sync status
+kubectl get applications -n argocd -w
+
+# Check pods in production namespace
+kubectl get pods -n platform-prod
+```
+
+---
+
+### **STEP 8: Verify Everything Works** ⏱️ 2 minutes
+
+```bash
+# Check deployments
+kubectl get deployments -n platform-prod
+
+# Check services
+kubectl get svc -n platform-prod
+
+# Check ingress
+kubectl get ingress -n platform-prod
+
+# Check certificates
+kubectl get certificate -n platform-prod
+```
+
+Test the endpoints:
+
+- Frontend: <https://staging-app.example.com>
+- Backend API: <https://staging-api.example.com/health>
+
+---
+
+## 🎉 Deployment Complete
+
+Your infrastructure is now running with:
+
+- ✅ **EKS Cluster** with worker nodes
+- ✅ **ArgoCD** managing GitOps deployments (<https://argocd.example.com>)
+- ✅ **ExternalDNS** automatically managing Route 53 records
+- ✅ **CSI Driver** mounting secrets from AWS Secrets Manager
+- ✅ **Cert-Manager** issuing TLS certificates automatically
+- ✅ **Ingress-Nginx** routing traffic to services
+- ✅ **Backend & Frontend** applications deployed
+- ✅ **HTTPS** enabled on all endpoints
+
+---
+
+## 🔥 Quick Commands Reference
+
+```bash
+# View all resources in your namespace
+kubectl get all -n platform-prod
+
+# View all ArgoCD applications
+kubectl get applications -n argocd
+
+# Get ArgoCD admin password
+kubectl -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath="{.data.password}" | base64 -d && echo
+
+# Restart backend deployment
+kubectl rollout restart deployment/platform-backend -n platform-prod
+
+# View backend logs
+kubectl logs -f deployment/platform-backend -n platform-prod
+
+# Check certificates
+kubectl get certificate --all-namespaces
+
+# Force ArgoCD to sync
+kubectl patch application root -n argocd --type merge \
+  -p '{"metadata": {"annotations": {"argocd.argoproj.io/refresh": "normal"}}}'
+```
+
+---
+
+## 🧹 Cleanup / Teardown
+
+When you're done and want to delete everything:
+
+### Step 1: Delete Kubernetes resources first
+
+```bash
+# Delete all applications from ArgoCD
+kubectl delete application root -n argocd
+
+# Wait for all resources to be cleaned up
+kubectl get all -n platform-prod
+
+# Delete the namespace (if needed)
+kubectl delete namespace platform-prod
+```
+
+### Step 2: Wait for AWS resources to be deleted
+
+```bash
+# IMPORTANT: Wait for LoadBalancers to be deleted
+kubectl get svc --all-namespaces -o wide | grep LoadBalancer
+
+# Wait until all LoadBalancers are gone (this is crucial!)
+```
+
