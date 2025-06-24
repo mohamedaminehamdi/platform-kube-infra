@@ -397,3 +397,58 @@ kubectl get svc --all-namespaces -o wide | grep LoadBalancer
 # Wait until all LoadBalancers are gone (this is crucial!)
 ```
 
+### Step 3: Destroy Terraform infrastructure
+
+```bash
+cd platform-kube-infra/terraform/envs/dev
+
+# Destroy everything
+terraform destroy -var-file=dev.tfvars
+
+# Type 'yes' when prompted
+# This will take 10-15 minutes
+```
+
+---
+
+## 🐛 Troubleshooting
+
+### Issue: Pods stuck in "ContainerCreating"
+
+```bash
+# Check what's wrong
+kubectl describe pod <pod-name> -n platform-prod
+
+# Check CSI driver logs
+kubectl logs -n kube-system -l app=secrets-store-csi-driver --tail=100
+```
+
+### Issue: Certificates not issuing
+
+```bash
+# Check certificate status
+kubectl describe certificate -n platform-prod
+
+# Check cert-manager logs
+kubectl logs -n cert-manager -l app=cert-manager --tail=100
+```
+
+### Issue: ArgoCD won't sync
+
+```bash
+# Check application status
+kubectl describe application root -n argocd
+
+# Force sync manually
+kubectl patch application root -n argocd --type merge \
+  -p '{"operation": {"initiatedBy": {"username": "admin"}, "sync": {}}}'
+```
+
+---
+
+## 📚 Additional Resources
+
+- **EKS Documentation**: <https://docs.aws.amazon.com/eks/>
+- **ArgoCD Documentation**: <https://argo-cd.readthedocs.io/>
+- **Secrets Store CSI Driver**: <https://secrets-store-csi-driver.sigs.k8s.io/>
+- **Cert-Manager**: <https://cert-manager.io/docs/>
