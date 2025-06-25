@@ -58,3 +58,68 @@ annotations:
 
 ExternalDNS automatically:
 
+1. Detects the Ingress resource
+2. Reads the hostname annotation
+3. Creates/updates the A or CNAME record in Route 53
+
+## Terraform Variables
+
+Configure DNS in `terraform/envs/dev/dev.tfvars`:
+
+```hcl
+# Domain Configuration
+domain_name         = "example.com"
+route53_zone_id     = ""  # Auto-discovered from domain_name
+enable_external_dns = true
+
+# Subdomain mapping
+dns_subdomains = {
+  argocd   = "argocd"
+  frontend = "app"
+  api      = "api"
+}
+```
+
+## Changing the Domain
+
+To use a different domain:
+
+1. **Update Terraform variables:**
+
+```hcl
+# In dev.tfvars or prod.tfvars
+domain_name = "yournewdomain.com"
+
+dns_subdomains = {
+  argocd   = "argocd"
+  frontend = "app"
+  api      = "api"
+}
+```
+
+2. **Update Kubernetes Ingress patches:**
+
+Edit the ingress files in `platform-k8s-config/apps/*/overlays/*/ingress-patch.yaml`:
+
+```yaml
+annotations:
+  external-dns.alpha.kubernetes.io/hostname: "api.yournewdomain.com"
+  cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  tls:
+  - hosts:
+    - api.yournewdomain.com
+    secretName: api-tls
+  rules:
+  - host: api.yournewdomain.com
+```
+
+3. **Update Terraform domain variable:**
+
+The ClusterIssuer is managed by Terraform in `platform-kube-infra`. Update the domain in your tfvars:
+
+```hcl
+# In terraform/envs/dev/dev.tfvars
+domain_name = "yournewdomain.com"
+```
+
