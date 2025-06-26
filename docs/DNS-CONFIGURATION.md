@@ -123,3 +123,65 @@ The ClusterIssuer is managed by Terraform in `platform-kube-infra`. Update the d
 domain_name = "yournewdomain.com"
 ```
 
+4. **Apply changes:**
+
+```bash
+# Terraform
+cd platform-kube-infra/terraform/envs/dev
+terraform apply -var-file=dev.tfvars
+
+# Commit and push k8s-config changes
+# ArgoCD will sync automatically
+```
+
+## Troubleshooting
+
+### Check ExternalDNS Logs
+
+```bash
+kubectl logs -n external-dns -l app.kubernetes.io/name=external-dns -f
+```
+
+### Verify DNS Records
+
+```bash
+# List records in Route 53
+aws route53 list-resource-record-sets \
+  --hosted-zone-id $(terraform output -raw route53_zone_id) \
+  --query "ResourceRecordSets[?contains(Name, 'example.com')]"
+```
+
+### Test DNS Resolution
+
+```bash
+# Test DNS resolution
+dig app.example.com
+nslookup api.example.com
+```
+
+### Check Ingress Status
+
+```bash
+# View ingress details
+kubectl get ingress -A
+kubectl describe ingress -n platform-prod
+```
+
+## Certificate Management
+
+Certificates are automatically provisioned by cert-manager using HTTP-01 challenge:
+
+```bash
+# Check certificate status
+kubectl get certificates -A
+kubectl describe certificate -n platform-prod
+```
+
+### HTTP-01 Challenge Flow
+
+1. Cert-manager requests a certificate from Let's Encrypt
+2. Let's Encrypt issues an HTTP-01 challenge
+3. Cert-manager creates a temporary pod and ingress to serve the challenge token
+4. Let's Encrypt validates domain ownership via HTTP request
+5. Certificate is issued and stored as a Kubernetes Secret
+
