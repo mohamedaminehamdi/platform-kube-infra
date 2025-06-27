@@ -185,3 +185,29 @@ kubectl describe certificate -n platform-prod
 4. Let's Encrypt validates domain ownership via HTTP request
 5. Certificate is issued and stored as a Kubernetes Secret
 
+## Security
+
+### IAM Policies
+
+ExternalDNS has restricted Route 53 permissions:
+
+- `route53:ChangeResourceRecordSets` - Create/update/delete records
+- `route53:ListHostedZones` - Discover hosted zones
+- `route53:ListResourceRecordSets` - List existing records
+
+Cert-manager has similar permissions for DNS-01 challenges:
+
+- `route53:GetChange` - Monitor DNS propagation
+- `route53:ChangeResourceRecordSets` - Create TXT records for validation
+- `route53:ListHostedZones` - Discover hosted zones
+
+### Ownership Records
+
+ExternalDNS creates TXT ownership records to track which records it manages:
+
+```bash
+prefix: "external-dns"
+owner: "platform-kube-dev"  # Cluster name
+```
+
+This prevents multiple clusters from conflicting over the same records.
