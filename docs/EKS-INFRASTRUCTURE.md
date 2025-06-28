@@ -64,3 +64,70 @@ Edit `envs/dev/dev.tfvars` and update:
 aws_account_id = "YOUR_AWS_ACCOUNT_ID"
 ```
 
+### Step 2: Initialize Terraform
+
+```bash
+cd terraform/envs/dev
+terraform init
+```
+
+### Step 3: Plan Infrastructure
+
+```bash
+terraform plan -var-file=dev.tfvars
+```
+
+### Step 4: Apply Configuration
+
+```bash
+terraform apply -var-file=dev.tfvars
+```
+
+**Note**: This will take approximately 15-20 minutes to create the EKS cluster and all components.
+
+### Step 5: Configure kubectl
+
+After successful deployment, configure kubectl:
+
+```bash
+aws eks update-kubeconfig --region us-west-2 --name platform-kube-dev
+```
+
+### Step 6: Verify Cluster
+
+```bash
+# Check nodes
+kubectl get nodes
+
+# Check cluster info
+kubectl cluster-info
+
+# Check all namespaces
+kubectl get ns
+
+# Check ArgoCD
+kubectl get pods -n argocd
+
+# Check cert-manager
+kubectl get pods -n cert-manager
+
+# Check ingress
+kubectl get pods -n ingress-nginx
+```
+
+## 📊 Infrastructure Details
+
+### VPC Configuration
+
+- **CIDR**: 10.0.0.0/16
+- **Public Subnets**: 10.0.1.0/24, 10.0.2.0/24
+- **Private Subnets**: 10.0.11.0/24, 10.0.12.0/24
+- **Availability Zones**: us-west-2a, us-west-2b
+
+### EKS Cluster
+
+- **Kubernetes Version**: 1.35
+- **Endpoint Access**: Public and Private
+- **Node Group**: 2-5 t3.medium instances (3 desired)
+- **Disk Size**: 20 GB per node
+
