@@ -131,3 +131,67 @@ kubectl get pods -n ingress-nginx
 - **Node Group**: 2-5 t3.medium instances (3 desired)
 - **Disk Size**: 20 GB per node
 
+### Domains
+
+- **Frontend (Prod)**: `app.example.com`
+- **Backend API (Prod)**: `api.example.com`
+- **Frontend (Staging)**: `staging-app.example.com`
+- **Backend API (Staging)**: `staging-api.example.com`
+- **ArgoCD**: `argocd.example.com`
+
+### Costs Estimate (Monthly)
+
+- **EKS Control Plane**: ~$73/month
+- **3x t3.medium nodes**: ~$90/month (on-demand)
+- **NAT Gateway**: ~$32/month
+- **Load Balancer**: ~$16/month
+- **Data Transfer**: Variable
+- **Total**: ~$150-180/month
+
+## 🔧 Common Operations
+
+### Scale Node Group
+
+Edit `dev.tfvars`:
+
+```hcl
+node_group_desired_size = 3
+node_group_max_size     = 5
+```
+
+Then apply:
+
+```bash
+terraform apply -var-file=dev.tfvars
+```
+
+### View Terraform Outputs
+
+```bash
+terraform output
+```
+
+Key outputs:
+
+- `eks_cluster_endpoint`: Cluster API endpoint
+- `configure_kubectl`: Command to configure kubectl
+- `vpc_id`: VPC identifier
+- `node_group_status`: Current status of nodes
+- `ingress_load_balancer_hostname`: Ingress load balancer DNS
+
+## 🧹 Cleanup
+
+To destroy all resources:
+
+```bash
+cd terraform/envs/dev
+
+# Option 1: Normal destroy (recommended)
+terraform destroy -var-file=dev.tfvars
+
+# Option 2: Skip refresh if cluster is unreachable
+terraform destroy -refresh=false -var-file=dev.tfvars
+```
+
+**Warning**: This will delete the entire cluster and all resources!
+
