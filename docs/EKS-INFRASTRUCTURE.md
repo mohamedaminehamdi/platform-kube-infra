@@ -195,3 +195,68 @@ terraform destroy -refresh=false -var-file=dev.tfvars
 
 **Warning**: This will delete the entire cluster and all resources!
 
+The destroy process includes automatic cleanup of:
+
+- Load Balancers
+- NAT Gateways
+- Network Interfaces
+- Security Groups
+- VPC Endpoints
+
+## 🐛 Troubleshooting
+
+### Cluster Creation Fails
+
+```bash
+# Check IAM roles
+aws iam list-roles | grep platform-kube
+
+# Check VPC
+aws ec2 describe-vpcs --filters "Name=tag:Name,Values=*platform-kube*"
+```
+
+### Nodes Not Joining
+
+```bash
+# Check node group status
+aws eks describe-nodegroup --cluster-name platform-kube-dev --nodegroup-name general
+
+# Check IAM role trust policy
+aws iam get-role --role-name platform-kube-dev-node-group-role
+```
+
+### kubectl Connection Issues
+
+```bash
+# Reconfigure kubectl
+aws eks update-kubeconfig --region us-west-2 --name platform-kube-dev --debug
+
+# Test AWS credentials
+aws sts get-caller-identity
+
+# Check cluster status
+aws eks describe-cluster --name platform-kube-dev
+```
+
+### Terraform Destroy Fails with VPC Dependencies
+
+The infrastructure includes automatic cleanup. If it still fails:
+
+```bash
+# Use refresh=false
+terraform destroy -refresh=false -var-file=dev.tfvars
+```
+
+## 📚 Related Documentation
+
+- [Deployment Guide](./DEPLOYMENT-GUIDE.md) - Step-by-step deployment instructions
+- [ArgoCD Setup](./ARGOCD-SETUP.md) - ArgoCD configuration details
+- [CSI Driver Testing](./CSI-DRIVER-TESTING.md) - Secrets Store CSI driver testing notes
+
+## 📞 Support
+
+For issues or questions:
+
+- Check [AWS EKS Documentation](https://docs.aws.amazon.com/eks/)
+- Review Terraform state: `terraform show`
+- Check GitHub Actions logs for CI/CD issues
