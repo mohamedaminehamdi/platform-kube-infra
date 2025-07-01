@@ -72,3 +72,97 @@ After `terraform apply` completes, everything is ready:
 │  └──────────────┘  └──────────────┘  └──────────────┘                   │
 └─────────────────────────────────────────────────────────────────────────┘
 
+                              Internet
+                                 │
+                                 ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         Kubernetes Cluster                              │
+│                                                                         │
+│  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐          │
+│  │   argocd        │  │   cert-manager  │  │   external-dns  │          │
+│  │   namespace     │  │   namespace     │  │   namespace     │          │
+│  │                 │  │                 │  │                 │          │
+│  │  • ArgoCD       │  │  • Controller   │  │  • ExternalDNS  │          │
+│  │  • Ingress      │  │  • Webhook      │  │    (Route 53)   │          │
+│  │  • TLS Cert     │  │  • ClusterIssuer│  │                 │          │
+│  └─────────────────┘  └─────────────────┘  └─────────────────┘          │
+│                                                                         │
+│  ┌─────────────────┐  ┌─────────────────┐                               │
+│  │   ingress-nginx │  │   kube-system   │                               │
+│  │   namespace     │  │   namespace     │                               │
+│  │                 │  │                 │                               │
+│  │  • Controller   │  │  • CoreDNS      │                               │
+│  │  • LoadBalancer │  │  • CSI Driver   │                               │
+│  └─────────────────┘  │  • AWS Node     │                               │
+│                       └─────────────────┘                               │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 🔗 Component Dependencies
+
+Terraform deploys components in this order:
+
+```bash
+1. VPC & Networking
+   ├── Subnets (public & private)
+   ├── NAT Gateway
+   ├── Internet Gateway
+   └── Route Tables
+
+2. IAM Roles
+   ├── EKS Cluster Role
+   ├── Node Group Role
+   └── OIDC Provider (for IRSA)
+
+3. Security Groups
+   └── Cluster & Node communication rules
+
+4. EKS Cluster
+   └── Control Plane
+
+5. EKS Node Group
+   └── Worker Nodes (t3.medium × 3)
+
+6. Kubernetes Components (in order):
+   │
+   ├── 6a. Ingress-Nginx Controller
+   │       └── Creates AWS Load Balancer
+   │
+   ├── 6b. ExternalDNS
+   │       └── IAM role for Route 53 access
+   │       └── Watches Ingress resources
+   │
+   ├── 6c. Cert-Manager
+   │       └── IAM role for Route 53 (DNS-01)
+   │       └── Creates ClusterIssuers
+   │       │   ├── letsencrypt-prod
+   │       │   └── letsencrypt-staging
+   │
+   └── 6d. ArgoCD
+           └── Creates Ingress with TLS
+           └── ExternalDNS creates DNS record
+           └── Cert-Manager issues certificate
+           └── Waits for certificate ready
+```
+
+---
+
+## 📦 What Gets Deployed
+
+### AWS Resources
+
+| Resource | Description | Count |
+|----------|-------------|-------|
+
+| VPC | Isolated network | 1 |
+| Subnets | 2 public, 2 private | 4 |
+| NAT Gateway | Internet access for private subnets | 1 |
+| Elastic IP | For NAT Gateway | 1 |
+| Load Balancer | Created by Ingress-Nginx | 1 |
+| EKS Cluster | Kubernetes control plane | 1 |
+| Node Group | t3.medium instances | 3 |
+| IAM Roles | Cluster, Nodes, IRSA roles | 6 |
+| OIDC Provider | For service account authentication | 1 |
+
