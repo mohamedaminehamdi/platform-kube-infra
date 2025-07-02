@@ -166,3 +166,115 @@ Terraform deploys components in this order:
 | IAM Roles | Cluster, Nodes, IRSA roles | 6 |
 | OIDC Provider | For service account authentication | 1 |
 
+### Kubernetes Components
+
+| Component | Namespace | Purpose |
+|-----------|-----------|---------|
+
+| Ingress-Nginx | `ingress-nginx` | Load balancer & routing |
+| ExternalDNS | `external-dns` | Automatic DNS management |
+| Cert-Manager | `cert-manager` | TLS certificate automation |
+| Secrets Store CSI | `kube-system` | AWS Secrets Manager integration |
+| ArgoCD | `argocd` | GitOps controller |
+
+---
+
+## 🌐 DNS Configuration
+
+### How It Works
+
+1. **Terraform** deploys ExternalDNS with IAM role for Route 53
+2. **ArgoCD Ingress** is created with annotation:
+
+   ```yaml
+   external-dns.alpha.kubernetes.io/hostname: "argocd.example.com"
+   ```
+
+3. **ExternalDNS** detects this and creates DNS record in Route 53
+4. **DNS record** points to the Load Balancer
+
+### Domain Structure
+
+| Subdomain | Full Domain | Purpose |
+|-----------|-------------|---------|
+
+| `argocd` | `argocd.example.com` | ArgoCD UI |
+| `app` | `app.example.com` | Frontend App |
+| `api` | `api.example.com` | Backend API |
+
+### Configuration Variables
+
+```hcl
+# terraform/envs/dev/dev.tfvars
+domain_name = "example.com"
+
+dns_subdomains = {
+  argocd   = "argocd"
+  frontend = "app"
+  api      = "api"
+}
+```
+
+---
+
+## 🔒 TLS Certificates
+
+1. **Cert-Manager** watches for Ingress resources with annotation:
+
+   ```yaml
+   cert-manager.io/cluster-issuer: "letsencrypt-prod"
+   ```
+
+2. **Certificate Request** is created automatically
+
+3. **HTTP-01 Challenge**:
+   - Cert-Manager creates a temporary pod and ingress
+   - Let's Encrypt validates domain ownership
+   - Certificate is issued and stored as Kubernetes Secret
+
+4. **Ingress-Nginx** uses the certificate for HTTPS
+
+### ClusterIssuers
+
+Two ClusterIssuers are created automatically:
+
+| Issuer | Use Case | Rate Limits |
+|--------|----------|-------------|
+
+| `letsencrypt-prod` | Production | 50 certs/week |
+| `letsencrypt-staging` | Testing | Higher limits, fake certs |
+
+### Certificate Lifecycle
+
+```bash
+┌─────────────────────────────────────────────────────────────────┐
+│                    Certificate Lifecycle                        │
+│                                                                 │
+│  Ingress Created → Certificate Request → ACME Challenge         │
+│        │                  │                    │                │
+│        ▼                  ▼                    ▼                │
+│  cert-manager       Let's Encrypt        HTTP-01 Challenge      │
+│  detects need       validates            (temporary pod)        │
+│        │                  │                    │                │
+│        └──────────────────┴────────────────────┘                │
+│                           │                                     │
+│                           ▼                                     │
+│                  Certificate Issued                             │
+│                  (stored as Secret)                             │
+│                           │                                     │
+│                           ▼                                     │
+│              Auto-renewal at 30 days before expiry              │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## ✅ Post-Deployment
+
+### 1. Access ArgoCD
+
+```bash
+# Get the admin password
+kubectl -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath='{.data.password}' | base64 -d && echo
+
