@@ -278,3 +278,167 @@ Two ClusterIssuers are created automatically:
 kubectl -n argocd get secret argocd-initial-admin-secret \
   -o jsonpath='{.data.password}' | base64 -d && echo
 
+# Access the UI
+open https://argocd.example.com
+
+# Login: admin / <password from above>
+```
+
+### 2. Verify Certificate
+
+```bash
+# Check certificate status
+kubectl get certificate -n argocd
+
+# Should show:
+# NAME                READY   SECRET              AGE
+# argocd-server-tls   True    argocd-server-tls   5m
+```
+
+### 3. Verify DNS
+
+```bash
+# Test DNS resolution
+dig argocd.example.com
+
+# Test HTTPS
+curl -sI https://argocd.example.com | head -5
+# Should show: HTTP/2 200
+```
+
+### 4. Connect Your App Repository
+
+In ArgoCD UI:
+
+1. Go to **Settings** → **Repositories**
+2. Add your `platform-k8s-config` repository
+3. Create an Application pointing to `clusters/staging`
+
+Or via CLI:
+
+```bash
+kubectl apply -f - <<EOF
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/1devspace/platform-k8s-config
+    targetRevision: main
+    path: clusters/staging
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+EOF
+```
+
+---
+
+## 🔧 Troubleshooting
+
+### Certificate Not Ready
+
+```bash
+# Check certificate status
+kubectl describe certificate -n argocd
+
+# Check cert-manager logs
+kubectl logs -n cert-manager -l app=cert-manager
+
+# Check challenges
+kubectl get challenge -n argocd
+kubectl describe challenge -n argocd
+```
+
+**Common Issues:**
+
+- DNS not propagated yet (wait 2-5 minutes)
+- Too many certificates requested (rate limit - use staging)
+- HTTP-01 challenge failing (check ingress-nginx is working)
+
+### DNS Not Resolving
+
+```bash
+# Check ExternalDNS logs
+kubectl logs -n external-dns -l app.kubernetes.io/name=external-dns
+
+# Check if TXT ownership records exist
+aws route53 list-resource-record-sets --hosted-zone-id <ZONE_ID>
+```
+
+### ArgoCD 502 Bad Gateway
+
+```bash
+# Check ArgoCD server pod
+kubectl logs -n argocd -l app.kubernetes.io/name=argocd-server
+
+# Check ingress configuration
+kubectl get ingress -n argocd -o yaml
+
+# Verify backend-protocol is HTTP (not HTTPS)
+kubectl get ingress argocd-server -n argocd \
+  -o jsonpath='{.metadata.annotations.nginx\.ingress\.kubernetes\.io/backend-protocol}'
+# Should output: HTTP
+```
+
+### Nodes at Max Pods
+
+t3.medium instances have a limit of 17 pods per node. If pods are pending:
+
+```bash
+# Check pod distribution
+kubectl get pods -A -o wide --no-headers | awk '{print $8}' | sort | uniq -c
+
+# Check for pending pods
+kubectl get pods -A | grep Pending
+
+# Options:
+# 1. Scale down unused deployments
+# 2. Upgrade to larger instance type (t3.large = 35 pods)
+# 3. Add more nodes
+```
+
+---
+
+## 📊 Cost Estimate
+
+| Resource | Monthly Cost |
+|----------|--------------|
+
+| EKS Control Plane | ~$73 |
+| 3× t3.medium nodes | ~$90 |
+| NAT Gateway | ~$32 |
+| Load Balancer | ~$16 |
+| Data Transfer | Variable |
+| **Total** | **~$210-250** |
+
+---
+
+## 🧹 Cleanup
+
+```bash
+cd terraform/envs/dev
+
+# Destroy all resources (10-15 minutes)
+terraform destroy -var-file=dev.tfvars
+
+# If cluster is unreachable
+terraform destroy -refresh=false -var-file=dev.tfvars
+```
+
+---
+
+## 📚 Related Documentation
+
+- [DNS Configuration](./DNS-CONFIGURATION.md) - Detailed DNS setup
+- [ArgoCD Setup](./ARGOCD-SETUP.md) - ArgoCD configuration
+- [EKS Infrastructure](./EKS-INFRASTRUCTURE.md) - Infrastructure details
+- [Deployment Guide](./DEPLOYMENT-GUIDE.md) - Step-by-step deployment
+
+---
