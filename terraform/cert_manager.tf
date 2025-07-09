@@ -64,3 +64,78 @@ resource "aws_iam_role" "cert_manager" {
   tags = var.tags
 }
 
+# Attach policy to role
+resource "aws_iam_role_policy_attachment" "cert_manager_route53" {
+  count = var.enable_external_dns ? 1 : 0
+
+  policy_arn = aws_iam_policy.cert_manager_route53[0].arn
+  role       = aws_iam_role.cert_manager[0].name
+}
+
+# Local for cert-manager role ARN
+locals {
+  cert_manager_role_arn = var.enable_external_dns ? aws_iam_role.cert_manager[0].arn : ""
+}
+
+# Install cert-manager via Helm (using local-exec to avoid provider chicken-and-egg)
+resource "null_resource" "cert_manager_install" {
+  triggers = {
+    cluster_id = module.eks_cluster.cluster_id
+    region     = var.aws_region
+    version    = "v1.14.4"
+    role_arn   = local.cert_manager_role_arn
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -e
+      export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+      export AWS_PAGER=""
+
+      # Configure kubectl
+      aws eks update-kubeconfig --region ${var.aws_region} --name ${module.eks_cluster.cluster_id}
+
+      # Add Helm repo
+      helm repo add jetstack https://charts.jetstack.io
+      helm repo update jetstack
+
+      # Install cert-manager
+      helm upgrade --install cert-manager jetstack/cert-manager \
+        --version v1.14.4 \
+        --namespace cert-manager --create-namespace \
+        --set installCRDs=true \
+        --set "serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn=${local.cert_manager_role_arn}" \
+        --set webhook.timeoutSeconds=30 \
+        --wait --timeout 10m
+
+      echo "✅ cert-manager installed successfully"
+    EOT
+  }
+
+  provisioner "local-exec" {
+    when    = destroy
+    command = <<-EOT
+      set +e
+      export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+      aws eks update-kubeconfig --region ${self.triggers.region} --name ${self.triggers.cluster_id} 2>/dev/null || exit 0
+      helm uninstall cert-manager -n cert-manager 2>/dev/null || true
+      exit 0
+    EOT
+  }
+
+  depends_on = [
+    module.eks_node_group,
+    aws_iam_role_policy_attachment.cert_manager_route53,
+    null_resource.nginx_ingress_controller
+  ]
+}
+
+# Create ClusterIssuer for Let's Encrypt after cert-manager is ready
+resource "null_resource" "letsencrypt_cluster_issuer" {
+  triggers = {
+    cluster_id   = module.eks_cluster.cluster_id
+    region       = var.aws_region
+    domain       = var.domain_name
+    cert_manager = null_resource.cert_manager_install.id
+  }
+
