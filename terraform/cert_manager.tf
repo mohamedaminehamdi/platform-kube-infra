@@ -139,3 +139,61 @@ resource "null_resource" "letsencrypt_cluster_issuer" {
     cert_manager = null_resource.cert_manager_install.id
   }
 
+  depends_on = [null_resource.cert_manager_install]
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -e
+      export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+      export AWS_PAGER=""
+      
+      # Configure kubectl
+      aws eks update-kubeconfig --region ${var.aws_region} --name ${module.eks_cluster.cluster_id}
+      
+      echo "Waiting for cert-manager webhook to be ready..."
+      kubectl wait --namespace cert-manager \
+        --for=condition=ready pod \
+        --selector=app.kubernetes.io/component=webhook \
+        --timeout=120s
+      
+      # Additional wait for webhook to be fully operational
+      sleep 10
+      
+      echo "Creating Let's Encrypt ClusterIssuers..."
+      
+      # Create production ClusterIssuer with HTTP-01 challenge
+      cat <<EOF | kubectl apply -f -
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: admin@${var.domain_name}
+    privateKeySecretRef:
+      name: letsencrypt-prod-key
+    solvers:
+    - http01:
+        ingress:
+          ingressClassName: nginx
+EOF
+
+      # Create staging ClusterIssuer for testing (higher rate limits)
+      cat <<EOF | kubectl apply -f -
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    email: admin@${var.domain_name}
+    privateKeySecretRef:
+      name: letsencrypt-staging-key
+    solvers:
+    - http01:
+        ingress:
+          ingressClassName: nginx
+EOF
+
