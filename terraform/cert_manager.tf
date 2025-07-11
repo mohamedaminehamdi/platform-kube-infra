@@ -197,3 +197,37 @@ spec:
           ingressClassName: nginx
 EOF
 
+      echo "Waiting for ClusterIssuers to be ready..."
+      sleep 5
+      
+      # Verify ClusterIssuers
+      kubectl get clusterissuer
+      
+      echo "✅ ClusterIssuers created successfully!"
+    EOT
+  }
+
+  # Clean up on destroy
+  provisioner "local-exec" {
+    when    = destroy
+    command = <<-EOT
+      set +e
+      export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+      aws eks update-kubeconfig --region ${self.triggers.region} --name ${self.triggers.cluster_id} 2>/dev/null || exit 0
+      kubectl delete clusterissuer letsencrypt-prod letsencrypt-staging --ignore-not-found=true || true
+      exit 0
+    EOT
+  }
+}
+
+# Outputs
+output "cert_manager_installed" {
+  description = "Cert-manager installation status"
+  value       = "cert-manager v1.14.4 with Let's Encrypt ClusterIssuer"
+  depends_on  = [null_resource.letsencrypt_cluster_issuer]
+}
+
+output "cert_manager_role_arn" {
+  description = "IAM role ARN for cert-manager (Route 53 access)"
+  value       = local.cert_manager_role_arn
+}
