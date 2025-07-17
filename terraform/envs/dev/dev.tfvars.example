@@ -1,0 +1,13 @@
+# Development Environment Configuration
+# Copy this file to dev.tfvars and update with your actual values
+
+project_name   = "platform-kube-dev"
+aws_region     = "us-west-2"
+aws_account_id = "YOUR_AWS_ACCOUNT_ID"  # Replace with your AWS account ID
+
+tags = {
+  Environment = "development"
+  ManagedBy   = "Terraform"
+  Project     = "platform-kube"
+}
+
