@@ -16,3 +16,20 @@ variable "aws_region" {
   type        = string
 }
 
+variable "domain_name" {
+  description = "Domain name for ArgoCD ingress"
+  type        = string
+  default     = "argocd.example.com"
+}
+
+variable "enable_ingress" {
+  description = "Enable ingress for ArgoCD"
+  type        = bool
+  default     = true
+}
+
+variable "cluster_issuer" {
+  description = "Cert-manager cluster issuer name"
+  type        = string
+  default     = "letsencrypt-prod"
+}
