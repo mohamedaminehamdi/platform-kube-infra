@@ -48,3 +48,27 @@ variable "max_size" {
   default     = 3
 }
 
+variable "min_size" {
+  description = "Minimum number of worker nodes"
+  type        = number
+  default     = 1
+}
+
+variable "max_unavailable" {
+  description = "Maximum number of unavailable nodes during update"
+  type        = number
+  default     = 1
+}
+
+variable "labels" {
+  description = "Key-value map of Kubernetes labels"
+  type        = map(string)
+  default     = {}
+}
+
+variable "tags" {
+  description = "Tags to apply to resources"
+  type        = map(string)
+  default     = {}
+}
+
