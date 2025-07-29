@@ -128,3 +128,20 @@ resource "null_resource" "external_dns_install" {
         --set resources.limits.memory=128Mi \
         --wait --timeout 5m
 
+      echo "✅ ExternalDNS installed successfully"
+    EOT
+  }
+
+  provisioner "local-exec" {
+    when    = destroy
+    command = <<-EOT
+      set +e
+      export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+      aws eks update-kubeconfig --region ${self.triggers.region} --name ${self.triggers.cluster_name} 2>/dev/null || exit 0
+      helm uninstall external-dns -n external-dns 2>/dev/null || true
+      exit 0
+    EOT
+  }
+
+  depends_on = [var.cluster_ready]
+}
