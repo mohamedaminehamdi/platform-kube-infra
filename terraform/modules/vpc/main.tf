@@ -166,3 +166,36 @@ resource "null_resource" "vpc_cleanup" {
       echo "  VPC PRE-DESTROY CLEANUP: $VPC_ID"
       echo "════════════════════════════════════════════════════════════════"
       
+      # Clean Security Groups (4 passes)
+      for pass in 1 2 3 4; do
+        SG_LIST=$(aws ec2 describe-security-groups --region $REGION --filters "Name=vpc-id,Values=$VPC_ID" --output json 2>/dev/null | \
+          jq -r '.SecurityGroups[]|select(.GroupName!="default")|.GroupId' 2>/dev/null)
+        if [ -n "$SG_LIST" ]; then
+          echo "$SG_LIST" | while read sg; do
+            if [ -n "$sg" ]; then
+              ING=$(aws ec2 describe-security-groups --group-ids "$sg" --region $REGION --output json 2>/dev/null | jq -c '.SecurityGroups[0].IpPermissions' 2>/dev/null)
+              EGR=$(aws ec2 describe-security-groups --group-ids "$sg" --region $REGION --output json 2>/dev/null | jq -c '.SecurityGroups[0].IpPermissionsEgress' 2>/dev/null)
+              [ -n "$ING" ] && [ "$ING" != "[]" ] && aws ec2 revoke-security-group-ingress --group-id "$sg" --ip-permissions "$ING" --region $REGION 2>/dev/null || true
+              [ -n "$EGR" ] && [ "$EGR" != "[]" ] && aws ec2 revoke-security-group-egress --group-id "$sg" --ip-permissions "$EGR" --region $REGION 2>/dev/null || true
+              aws ec2 delete-security-group --group-id "$sg" --region $REGION 2>/dev/null && echo "  ✓ Deleted SG: $sg" || true
+            fi
+          done
+        fi
+        [ $pass -lt 4 ] && sleep 3
+      done
+      
+      # Release Elastic IPs
+      EIP_LIST=$(aws ec2 describe-addresses --region $REGION --filters "Name=domain,Values=vpc" --output json 2>/dev/null | \
+        jq -r '.Addresses[]|select(.AssociationId==null)|.AllocationId' 2>/dev/null)
+      if [ -n "$EIP_LIST" ]; then
+        echo "$EIP_LIST" | while read eip; do
+          aws ec2 release-address --allocation-id "$eip" --region $REGION 2>/dev/null && echo "  ✓ Released EIP: $eip" || true
+        done
+      fi
+      
+      echo "✅ VPC cleanup complete"
+    EOT
+  }
+
+  depends_on = [aws_vpc.main]
+}
