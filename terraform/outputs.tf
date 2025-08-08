@@ -25,3 +25,62 @@ output "eks_cluster_endpoint" {
   value       = module.eks_cluster.cluster_endpoint
 }
 
+output "eks_cluster_certificate_authority_data" {
+  description = "Base64 encoded certificate data"
+  value       = module.eks_cluster.cluster_certificate_authority_data
+  sensitive   = true
+}
+
+output "eks_cluster_version" {
+  description = "Kubernetes version"
+  value       = module.eks_cluster.cluster_version
+}
+
+# Node Group Outputs
+output "node_group_id" {
+  description = "EKS node group ID"
+  value       = module.eks_node_group.node_group_id
+}
+
+output "node_group_status" {
+  description = "Status of the EKS node group"
+  value       = module.eks_node_group.node_group_status
+}
+
+# Configure kubectl command
+output "configure_kubectl" {
+  description = "Command to configure kubectl"
+  value       = "aws eks update-kubeconfig --region ${var.aws_region} --name ${var.project_name}-${var.environment}"
+}
+
+# Secrets Store CSI Driver Outputs
+output "backend_csi_role_arn" {
+  description = "IAM role ARN for the backend service account to access Secrets Manager"
+  value       = aws_iam_role.backend_csi.arn
+}
+
+output "frontend_csi_role_arn" {
+  description = "IAM role ARN for the frontend service account to access Secrets Manager"
+  value       = aws_iam_role.frontend_csi.arn
+}
+
+output "backend_csi_role_arn_prod" {
+  description = "IAM role ARN for the production backend service account"
+  value       = aws_iam_role.backend_csi_prod.arn
+}
+
+output "frontend_csi_role_arn_prod" {
+  description = "IAM role ARN for the production frontend service account"
+  value       = aws_iam_role.frontend_csi_prod.arn
+}
+
+output "backend_csi_role_arn_staging" {
+  description = "IAM role ARN for the staging backend service account"
+  value       = aws_iam_role.backend_csi_staging.arn
+}
+
+output "frontend_csi_role_arn_staging" {
+  description = "IAM role ARN for the staging frontend service account"
+  value       = aws_iam_role.frontend_csi_staging.arn
+}
+
