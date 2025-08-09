@@ -84,3 +84,28 @@ output "frontend_csi_role_arn_staging" {
   value       = aws_iam_role.frontend_csi_staging.arn
 }
 
+# DNS Outputs
+output "domain_name" {
+  description = "Primary domain name"
+  value       = var.domain_name
+}
+
+output "frontend_url" {
+  description = "Frontend application URL"
+  value       = "https://${local.frontend_domain}"
+}
+
+output "api_url" {
+  description = "API endpoint URL"
+  value       = "https://${local.api_domain}"
+}
+
+output "route53_zone_id" {
+  description = "Route 53 hosted zone ID"
+  value       = module.external_dns.route53_zone_id
+}
+
+output "external_dns_role_arn" {
+  description = "IAM role ARN for ExternalDNS"
+  value       = module.external_dns.external_dns_role_arn
+}
