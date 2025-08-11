@@ -320,3 +320,194 @@ resource "null_resource" "cleanup_k8s_resources" {
         [ $pass -lt 4 ] && sleep 8
       done
       
+      # STEP 6: Detach and Delete Internet Gateways
+      echo "[6/8] Cleaning up Internet Gateways..."
+      IGW_LIST=$(aws ec2 describe-internet-gateways --region ${self.triggers.region} --filters "Name=attachment.vpc-id,Values=${self.triggers.vpc_id}" --output json 2>/dev/null | \
+        jq -r '.InternetGateways[].InternetGatewayId' 2>/dev/null)
+      if [ -n "$IGW_LIST" ]; then
+        echo "$IGW_LIST" | while read igw; do 
+          if [ -n "$igw" ]; then
+            aws ec2 detach-internet-gateway --internet-gateway-id "$igw" --vpc-id ${self.triggers.vpc_id} --region ${self.triggers.region} 2>/dev/null
+            sleep 3
+            aws ec2 delete-internet-gateway --internet-gateway-id "$igw" --region ${self.triggers.region} 2>/dev/null && echo "  ✓ Deleted IGW: $igw"
+          fi
+        done
+      fi
+      
+      # STEP 7: Delete Subnets
+      echo "[7/8] Cleaning up Subnets..."
+      SUBNET_LIST=$(aws ec2 describe-subnets --region ${self.triggers.region} --filters "Name=vpc-id,Values=${self.triggers.vpc_id}" --output json 2>/dev/null | \
+        jq -r '.Subnets[].SubnetId' 2>/dev/null)
+      if [ -n "$SUBNET_LIST" ]; then
+        echo "$SUBNET_LIST" | while read subnet; do 
+          [ -n "$subnet" ] && aws ec2 delete-subnet --subnet-id "$subnet" --region ${self.triggers.region} 2>/dev/null && echo "  ✓ Deleted Subnet: $subnet"
+        done
+        sleep 5
+      fi
+      
+      # STEP 8: Delete Route Tables and Network ACLs
+      echo "[8/8] Cleaning up Route Tables and Network ACLs..."
+      RT_LIST=$(aws ec2 describe-route-tables --region ${self.triggers.region} --filters "Name=vpc-id,Values=${self.triggers.vpc_id}" --output json 2>/dev/null | \
+        jq -r '.RouteTables[]|select(.Associations|length==0)|.RouteTableId' 2>/dev/null)
+      if [ -n "$RT_LIST" ]; then
+        echo "$RT_LIST" | while read rt; do 
+          [ -n "$rt" ] && aws ec2 delete-route-table --route-table-id "$rt" --region ${self.triggers.region} 2>/dev/null && echo "  ✓ Deleted RT: $rt"
+        done
+      fi
+      
+      NACL_LIST=$(aws ec2 describe-network-acls --region ${self.triggers.region} --filters "Name=vpc-id,Values=${self.triggers.vpc_id}" --output json 2>/dev/null | \
+        jq -r '.NetworkAcls[]|select(.IsDefault==false)|.NetworkAclId' 2>/dev/null)
+      if [ -n "$NACL_LIST" ]; then
+        echo "$NACL_LIST" | while read nacl; do 
+          [ -n "$nacl" ] && aws ec2 delete-network-acl --network-acl-id "$nacl" --region ${self.triggers.region} 2>/dev/null && echo "  ✓ Deleted NACL: $nacl"
+        done
+      fi
+      
+      # Release Elastic IPs associated with NAT gateways in this VPC
+      echo "[Final] Releasing Elastic IPs..."
+      # Get NAT gateway EIPs that were in this VPC
+      NAT_EIPS=$(aws ec2 describe-nat-gateways --region ${self.triggers.region} --filter "Name=vpc-id,Values=${self.triggers.vpc_id}" --output json 2>/dev/null | \
+        jq -r '.NatGateways[]|.NatGatewayAddresses[]?.AllocationId' 2>/dev/null | sort -u)
+      
+      # Also check for any unassociated EIPs that might be lingering
+      ALL_EIPS=$(aws ec2 describe-addresses --region ${self.triggers.region} --filters "Name=domain,Values=vpc" --output json 2>/dev/null | \
+        jq -r '.Addresses[]|select(.AssociationId==null)|.AllocationId' 2>/dev/null)
+      
+      EIP_LIST=$(echo -e "$NAT_EIPS\n$ALL_EIPS" | grep -v '^$' | sort -u)
+      
+      if [ -n "$EIP_LIST" ]; then
+        echo "  Found $(echo "$EIP_LIST" | wc -l | tr -d ' ') Elastic IPs to release"
+        echo "$EIP_LIST" | while read eip; do 
+          if [ -n "$eip" ]; then
+            if aws ec2 release-address --allocation-id "$eip" --region ${self.triggers.region} 2>/dev/null; then
+              echo "  ✓ Released EIP: $eip"
+            else
+              echo "  ⚠️  Could not release EIP: $eip (may be in use)"
+            fi
+          fi
+        done
+      else
+        echo "  No Elastic IPs to release"
+      fi
+      
+      # Final verification - aggressive cleanup of any remaining resources
+      echo "[Verification] Final cleanup pass..."
+      
+      # One more pass for Security Groups
+      SG_REMAINING=$(aws ec2 describe-security-groups --region ${self.triggers.region} --filters "Name=vpc-id,Values=${self.triggers.vpc_id}" --output json 2>/dev/null | \
+        jq -r '.SecurityGroups[]|select(.GroupName!="default")|.GroupId' 2>/dev/null)
+      if [ -n "$SG_REMAINING" ]; then
+        echo "  Cleaning up remaining security groups..."
+        echo "$SG_REMAINING" | while read sg; do
+          # Force delete with all rules revoked
+          aws ec2 describe-security-groups --group-ids "$sg" --region ${self.triggers.region} --output json 2>/dev/null | \
+            jq -c '.SecurityGroups[0]' 2>/dev/null | while read sg_data; do
+              ING=$(echo "$sg_data" | jq -c '.IpPermissions' 2>/dev/null)
+              EGR=$(echo "$sg_data" | jq -c '.IpPermissionsEgress' 2>/dev/null)
+              [ -n "$ING" ] && [ "$ING" != "[]" ] && aws ec2 revoke-security-group-ingress --group-id "$sg" --ip-permissions "$ING" --region ${self.triggers.region} 2>/dev/null || true
+              [ -n "$EGR" ] && [ "$EGR" != "[]" ] && aws ec2 revoke-security-group-egress --group-id "$sg" --ip-permissions "$EGR" --region ${self.triggers.region} 2>/dev/null || true
+            done
+          aws ec2 delete-security-group --group-id "$sg" --region ${self.triggers.region} 2>/dev/null && echo "  ✓ Force deleted SG: $sg" || echo "  ⚠️  Could not delete SG: $sg"
+        done
+        sleep 5
+      fi
+      
+      # Final EIP release attempt
+      EIP_REMAINING=$(aws ec2 describe-addresses --region ${self.triggers.region} --filters "Name=domain,Values=vpc" --output json 2>/dev/null | \
+        jq -r '.Addresses[]|select(.AssociationId==null)|.AllocationId' 2>/dev/null)
+      if [ -n "$EIP_REMAINING" ]; then
+        echo "  Releasing remaining Elastic IPs..."
+        echo "$EIP_REMAINING" | while read eip; do
+          aws ec2 release-address --allocation-id "$eip" --region ${self.triggers.region} 2>/dev/null && echo "  ✓ Released EIP: $eip" || true
+        done
+      fi
+      
+      # Final check
+      echo "[Final Check] Verifying VPC is ready for deletion..."
+      sleep 3
+      BLOCKING_SG=$(aws ec2 describe-security-groups --region ${self.triggers.region} --filters "Name=vpc-id,Values=${self.triggers.vpc_id}" --output json 2>/dev/null | \
+        jq -r '.SecurityGroups[]|select(.GroupName!="default")|.GroupId' 2>/dev/null | wc -l | tr -d ' ')
+      BLOCKING_ENI=$(aws ec2 describe-network-interfaces --filters "Name=vpc-id,Values=${self.triggers.vpc_id}" --region ${self.triggers.region} --output json 2>/dev/null | \
+        jq -r '.NetworkInterfaces | length' 2>/dev/null)
+      
+      if [ "$BLOCKING_SG" != "0" ] || [ "$BLOCKING_ENI" != "0" ]; then
+        echo "  ⚠️  Warning: Some resources may still exist (SG: $BLOCKING_SG, ENI: $BLOCKING_ENI)"
+        echo "  This is normal if they are in-use by other resources"
+      else
+        echo "  ✅ VPC appears ready for deletion"
+      fi
+      
+      echo "════════════════════════════════════════════════════════════════"
+      echo "  ✅ AUTO-CLEANUP COMPLETE"
+      echo "  VPC ${self.triggers.vpc_id} cleanup finished"
+      echo "  Completed at: $(date)"
+      echo "════════════════════════════════════════════════════════════════"
+      exit 0
+    EOT
+  }
+
+  # Note: We intentionally don't depend on VPC-dependent resources
+  # so this cleanup can run BEFORE VPC deletion during destroy
+  # The triggers ensure we have the correct VPC ID and region
+  depends_on = [
+    null_resource.secrets_store_csi_driver_install,
+    null_resource.secrets_store_csi_driver_provider_aws
+  ]
+}
+
+##############################
+# IAM Role for Backend Service Account
+##############################
+
+resource "aws_iam_role" "backend_csi" {
+  name = "${var.project_name}-${var.environment}-backend-csi-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = aws_iam_openid_connect_provider.eks.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:sub" = "system:serviceaccount:platform-dev:platform-backend-sa"
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:aud" = "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-${var.environment}-backend-csi-role"
+    Component = "backend-csi"
+  })
+}
+
+resource "aws_iam_policy" "backend_csi_secrets_manager_policy" {
+  name        = "${var.project_name}-${var.environment}-backend-csi-secrets-manager-policy"
+  description = "Allow backend CSI driver to access AWS Secrets Manager"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret"
+        ]
+        Resource = "arn:aws:secretsmanager:${var.aws_region}:${var.aws_account_id}:secret:platform-${var.environment}-backend*"
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-${var.environment}-backend-csi-secrets-manager-policy"
+    Component = "backend-csi"
+  })
+}
+
