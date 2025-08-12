@@ -511,3 +511,308 @@ resource "aws_iam_policy" "backend_csi_secrets_manager_policy" {
   })
 }
 
+resource "aws_iam_role_policy_attachment" "backend_csi_secrets_manager_policy_attach" {
+  role       = aws_iam_role.backend_csi.name
+  policy_arn = aws_iam_policy.backend_csi_secrets_manager_policy.arn
+}
+
+##############################
+# IAM Role for Frontend Service Account
+##############################
+
+resource "aws_iam_role" "frontend_csi" {
+  name = "${var.project_name}-${var.environment}-frontend-csi-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = aws_iam_openid_connect_provider.eks.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:sub" = "system:serviceaccount:platform-dev:platform-frontend-sa"
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:aud" = "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-${var.environment}-frontend-csi-role"
+    Component = "frontend-csi"
+  })
+}
+
+resource "aws_iam_policy" "frontend_csi_secrets_manager_policy" {
+  name        = "${var.project_name}-${var.environment}-frontend-csi-secrets-manager-policy"
+  description = "Allow frontend CSI driver to access AWS Secrets Manager"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret"
+        ]
+        Resource = "arn:aws:secretsmanager:${var.aws_region}:${var.aws_account_id}:secret:platform-${var.environment}-frontend*"
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-${var.environment}-frontend-csi-secrets-manager-policy"
+    Component = "frontend-csi"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "frontend_csi_secrets_manager_policy_attach" {
+  role       = aws_iam_role.frontend_csi.name
+  policy_arn = aws_iam_policy.frontend_csi_secrets_manager_policy.arn
+}
+
+##############################
+# Production Backend CSI IAM Role
+##############################
+resource "aws_iam_role" "backend_csi_prod" {
+  name = "${var.project_name}-prod-backend-csi-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = aws_iam_openid_connect_provider.eks.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:sub" = "system:serviceaccount:platform-prod:platform-backend-sa"
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:aud" = "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-prod-backend-csi-role"
+    Component = "backend-csi-prod"
+  })
+}
+
+resource "aws_iam_policy" "backend_csi_secrets_manager_policy_prod" {
+  name        = "${var.project_name}-prod-backend-csi-secrets-manager-policy"
+  description = "Allow production backend CSI driver to access AWS Secrets Manager"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret"
+        ]
+        Resource = "arn:aws:secretsmanager:${var.aws_region}:${var.aws_account_id}:secret:platform-prod-backend*"
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-prod-backend-csi-secrets-manager-policy"
+    Component = "backend-csi-prod"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "backend_csi_secrets_manager_policy_attach_prod" {
+  role       = aws_iam_role.backend_csi_prod.name
+  policy_arn = aws_iam_policy.backend_csi_secrets_manager_policy_prod.arn
+}
+
+##############################
+# Production Frontend CSI IAM Role
+##############################
+resource "aws_iam_role" "frontend_csi_prod" {
+  name = "${var.project_name}-prod-frontend-csi-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = aws_iam_openid_connect_provider.eks.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:sub" = "system:serviceaccount:platform-prod:platform-frontend-sa"
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:aud" = "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-prod-frontend-csi-role"
+    Component = "frontend-csi-prod"
+  })
+}
+
+resource "aws_iam_policy" "frontend_csi_secrets_manager_policy_prod" {
+  name        = "${var.project_name}-prod-frontend-csi-secrets-manager-policy"
+  description = "Allow production frontend CSI driver to access AWS Secrets Manager"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret"
+        ]
+        Resource = "arn:aws:secretsmanager:${var.aws_region}:${var.aws_account_id}:secret:platform-prod-frontend*"
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-prod-frontend-csi-secrets-manager-policy"
+    Component = "frontend-csi-prod"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "frontend_csi_secrets_manager_policy_attach_prod" {
+  role       = aws_iam_role.frontend_csi_prod.name
+  policy_arn = aws_iam_policy.frontend_csi_secrets_manager_policy_prod.arn
+}
+
+##############################
+# Staging Backend CSI IAM Role
+##############################
+resource "aws_iam_role" "backend_csi_staging" {
+  name = "${var.project_name}-staging-backend-csi-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = aws_iam_openid_connect_provider.eks.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:sub" = "system:serviceaccount:platform-staging:platform-backend-sa"
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:aud" = "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-staging-backend-csi-role"
+    Component = "backend-csi-staging"
+  })
+}
+
+resource "aws_iam_policy" "backend_csi_secrets_manager_policy_staging" {
+  name        = "${var.project_name}-staging-backend-csi-secrets-manager-policy"
+  description = "Allow staging backend CSI driver to access AWS Secrets Manager"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret"
+        ]
+        Resource = "arn:aws:secretsmanager:${var.aws_region}:${var.aws_account_id}:secret:platform-staging-backend*"
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-staging-backend-csi-secrets-manager-policy"
+    Component = "backend-csi-staging"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "backend_csi_secrets_manager_policy_attach_staging" {
+  role       = aws_iam_role.backend_csi_staging.name
+  policy_arn = aws_iam_policy.backend_csi_secrets_manager_policy_staging.arn
+}
+
+##############################
+# Staging Frontend CSI IAM Role
+##############################
+resource "aws_iam_role" "frontend_csi_staging" {
+  name = "${var.project_name}-staging-frontend-csi-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = aws_iam_openid_connect_provider.eks.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:sub" = "system:serviceaccount:platform-staging:platform-frontend-sa"
+            "${replace(module.eks_cluster.cluster_oidc_issuer, "https://", "")}:aud" = "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-staging-frontend-csi-role"
+    Component = "frontend-csi-staging"
+  })
+}
+
+resource "aws_iam_policy" "frontend_csi_secrets_manager_policy_staging" {
+  name        = "${var.project_name}-staging-frontend-csi-secrets-manager-policy"
+  description = "Allow staging frontend CSI driver to access AWS Secrets Manager"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret"
+        ]
+        Resource = "arn:aws:secretsmanager:${var.aws_region}:${var.aws_account_id}:secret:platform-staging-frontend*"
+      }
+    ]
+  })
+
+  tags = merge(var.tags, {
+    Name      = "${var.project_name}-staging-frontend-csi-secrets-manager-policy"
+    Component = "frontend-csi-staging"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "frontend_csi_secrets_manager_policy_attach_staging" {
+  role       = aws_iam_role.frontend_csi_staging.name
+  policy_arn = aws_iam_policy.frontend_csi_secrets_manager_policy_staging.arn
+}
